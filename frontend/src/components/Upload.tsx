@@ -1,5 +1,6 @@
-import { ChangeEvent, DragEvent, useState } from 'react';
-import { FileUp, Loader2 } from 'lucide-react';
+import { ChangeEvent, DragEvent, useEffect, useRef, useState } from 'react';
+import axios from 'axios';
+import { FileUp, Loader2, Square } from 'lucide-react';
 import { api, errorText } from '../services/api';
 import { Alert, Table, useToast } from './ui';
 import type { Transaction } from '../types';
@@ -13,35 +14,56 @@ export default function Upload({ names }: { names: string[] }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
+  const controller = useRef<AbortController | null>(null);
   const toast = useToast();
 
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const stop = () => controller.current?.abort();
+
   const run = async (file: File) => {
-    setRows([]); setError(''); setBusy(true);
+    const ctrl = new AbortController();
+    controller.current = ctrl;
+    setRows([]); setTotal(0); setError(''); setBusy(true);
     const done: Transaction[] = [];
+    let rowCount = 0;
     try {
       // Read only the start of the file, so a large dataset does not freeze the page
       const lines = (await file.slice(0, 500000).text()).split(/\r?\n/).filter(l => l.trim());
+      if (ctrl.signal.aborted) return;
       const header = cells(lines[0] ?? '');
       const hasHeader = header.includes('Amount');
       const data = lines.slice(hasHeader ? 1 : 0, (hasHeader ? 1 : 0) + LIMIT);
       if (!data.length) throw new Error('The file has no data rows.');
-      setTotal(data.length);
+      rowCount = data.length;
+      setTotal(rowCount);
       for (const [i, line] of data.entries()) {
+        if (ctrl.signal.aborted) break;
         const parts = cells(line);
         const body = Object.fromEntries(names.map((n, j) => {
           const value = parts[hasHeader ? header.indexOf(n) : j];
           if (!value || !Number.isFinite(Number(value))) throw new Error(`Row ${i + 1}: ${n} is missing or not a number.`);
           return [n, Number(value)];
         }));
-        done.push((await api.post<Transaction>('/transactions/predict', body)).data);
+        done.push((await api.post<Transaction>('/transactions/predict', body, { signal: ctrl.signal })).data);
         setRows([...done]);
       }
-      const f = done.filter(r => r.prediction === 'Fraudulent').length;
-      toast(`${done.length} rows checked, ${f} flagged as fraudulent`, f ? 'error' : 'ok');
+      if (ctrl.signal.aborted) {
+        toast(`Stopped after checking ${done.length} of ${rowCount} rows`, 'ok');
+      } else {
+        const f = done.filter(r => r.prediction === 'Fraudulent').length;
+        toast(`${done.length} rows checked, ${f} flagged as fraudulent`, f ? 'error' : 'ok');
+      }
     } catch (err) {
-      setError(err instanceof Error && !('response' in err) ? err.message : errorText(err));
+      if (ctrl.signal.aborted || axios.isCancel(err)) {
+        toast(`Stopped after checking ${done.length} of ${rowCount} rows`, 'ok');
+      } else {
+        setError(err instanceof Error && !('response' in err) ? err.message : errorText(err));
+      }
+    } finally {
+      if (controller.current === ctrl) controller.current = null;
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
@@ -67,7 +89,15 @@ export default function Upload({ names }: { names: string[] }) {
     </label>
 
     {busy && <div className="card">
-      <div className="mb-2 flex justify-between text-sm"><span>Checking row {Math.min(rows.length + 1, total)} of {total}</span><span className="text-slate-500">{rows.length} done</span></div>
+      <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+        <span>Checking row {Math.min(rows.length + 1, total)} of {total}</span>
+        <div className="flex items-center gap-3">
+          <span className="text-slate-500">{rows.length} done</span>
+          <button type="button" onClick={stop} className="btn-ghost px-2.5 py-1 text-xs text-high hover:border-high/40 hover:bg-high-soft">
+            <Square size={12} className="fill-current" />Stop
+          </button>
+        </div>
+      </div>
       <div className="h-2 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={rows.length}>
         <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${total ? (rows.length / total) * 100 : 0}%` }} />
       </div>

@@ -1,9 +1,9 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, EyeOff } from 'lucide-react';
 import { api, errorText, useApi } from '../services/api';
-import { Alert, PageHeader, State, Table } from '../components/ui';
+import { Alert, EmptyState, PageHeader, State, Table } from '../components/ui';
 import type { Transaction } from '../types';
 
 export const session = (): { email: string; role: string; token: string } | null => {
@@ -162,10 +162,22 @@ export function Account() {
 }
 
 export function Activity() {
-  const { data, error } = useApi<{ id: number; email: string; action: string; at: string }[]>('/activity');
-  return <><PageHeader title="Activity log" text="The latest 200 actions." />
-    {data ? <ul className="card divide-y divide-line">{data.map(a => <li key={a.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-      <span>{a.email}: {a.action}</span><span className="text-slate-500">{new Date(a.at).toLocaleString()}</span></li>)}</ul> : <State error={error} />}</>;
+  const [page, setPage] = useState(1);
+  const { data, error } = useApi<{ rows: { id: number; email: string; action: string; at: string }[]; page: number; pages: number; total: number }>(`/activity?page=${page}`, true);
+  return <><PageHeader title="Activity log" text="Recorded actions, newest first." />
+    {!data ? <State error={error} /> : <>
+      {!data.rows.length
+        ? <EmptyState title="No activity yet" text="Actions such as logins, checks, and reviews will appear here." />
+        : <ul className="card divide-y divide-line">{data.rows.map(a => <li key={a.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+            <span>{a.email}: {a.action}</span><span className="text-slate-500">{new Date(a.at).toLocaleString()}</span></li>)}</ul>}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+        <span>Page {data.page} of {data.pages} · {data.total} records</span>
+        <div className="flex gap-2">
+          <button className="btn-ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={16} />Previous</button>
+          <button className="btn-ghost" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>Next<ChevronRight size={16} /></button>
+        </div>
+      </div>
+    </>}</>;
 }
 
 export function ReviewSummary() {

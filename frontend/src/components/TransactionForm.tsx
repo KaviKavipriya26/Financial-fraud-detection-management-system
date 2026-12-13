@@ -3,6 +3,13 @@ import { AlertCircle, ChevronDown, ClipboardPaste, FlaskConical, Loader2, Rotate
 import { Tip } from './ui';
 import { FIELDS, SAMPLE, SCREEN_ORDER, toPayload, V_GROUPS, validateField, type Values } from '../lib/transaction';
 
+// Made-up values that the model flags as fraud. Not a real transaction.
+const FRAUD_SAMPLE: Values = {
+  ...Object.fromEntries(FIELDS.map(n => [n, '0'])),
+  Time: '406', Amount: '1', V1: '-2.3', V2: '2', V3: '-5', V4: '4', V7: '-4', V9: '-2.8', V10: '-6',
+  V11: '4', V12: '-7', V14: '-9', V16: '-5', V17: '-9', V18: '-3',
+};
+
 interface Props {
   busy: boolean;
   checked: boolean;                       // this exact input was already checked
@@ -38,9 +45,12 @@ export default function TransactionForm({ busy, checked, onEdit, onSubmit }: Pro
   const [attempted, setAttempted] = useState(false);
   const [sample, setSample] = useState(false);
   const [open, setOpen] = useState([false, false, false, false]);
-  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(true);
   const [pasted, setPasted] = useState('');
   const [pasteMsg, setPasteMsg] = useState<{ ok: boolean; text: string }>();
+
+  const [advanced, setAdvanced] = useState(false);
+  const [csv, setCsv] = useState<string[]>([]);
 
   const errors = useMemo(() => Object.fromEntries(FIELDS.map(n => [n, validateField(n, values[n])])) as Record<string, string | null>, [values]);
   const shown = (n: string) => (attempted || touched[n] ? errors[n] : null);
@@ -49,8 +59,8 @@ export default function TransactionForm({ busy, checked, onEdit, onSubmit }: Pro
   const setField = (n: string, v: string) => { setValues(s => ({ ...s, [n]: v })); setSample(false); onEdit(); };
   const blur = (n: string) => setTouched(s => ({ ...s, [n]: true }));
 
-  const loadSample = () => {
-    setValues({ ...SAMPLE }); setSample(true); setTouched({}); setAttempted(false);
+  const loadSample = (data: Values) => {
+    setValues({ ...data }); setSample(true); setTouched({}); setAttempted(false);
     setPasted(''); setPasteMsg(undefined); onEdit();
   };
   const reset = () => {
@@ -73,12 +83,20 @@ export default function TransactionForm({ busy, checked, onEdit, onSubmit }: Pro
     setPasteMsg({ ok: true, text: parts.length === 31 ? 'Row loaded. The Class value was ignored.' : 'Row loaded.' });
   };
 
+  // Lists the first 100 data rows of a CSV in the order Time, V1..V28, Amount, Class
+  const pickFile = async (file?: File) => {
+    if (!file) return;
+    const lines = (await file.slice(0, 500000).text()).split(/\r?\n/).filter(l => l.trim());
+    setCsv(lines.filter(l => !l.includes('Amount')).slice(0, 100));
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy || checked) return;
     setAttempted(true);
     const bad = SCREEN_ORDER.filter(n => errors[n]);
     if (bad.length) {
+      if (bad.some(n => n.startsWith('V'))) setAdvanced(true);
       setOpen(o => o.map((x, i) => x || V_GROUPS[i].some(n => bad.includes(n))));
       requestAnimationFrame(() => document.getElementById(`f-${bad[0]}`)?.focus());
       return;
@@ -96,7 +114,8 @@ export default function TransactionForm({ busy, checked, onEdit, onSubmit }: Pro
         <p className="text-sm text-slate-500">All 30 values are required by the model. Fields marked <span className="text-high">*</span> are the transaction itself.</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-ghost" onClick={loadSample} disabled={busy}><FlaskConical size={16} />Load sample transaction</button>
+        <button type="button" className="btn-ghost" onClick={() => loadSample(SAMPLE)} disabled={busy}><FlaskConical size={16} />Genuine sample</button>
+        <button type="button" className="btn-ghost" onClick={() => loadSample(FRAUD_SAMPLE)} disabled={busy}><FlaskConical size={16} />Fraud sample</button>
         <button type="button" className="btn-ghost" onClick={reset} disabled={busy}><RotateCcw size={16} />Reset form</button>
       </div>
     </div>
@@ -122,10 +141,23 @@ export default function TransactionForm({ busy, checked, onEdit, onSubmit }: Pro
       {pasteOpen && <div className="space-y-2 border-t border-line p-4">
         <textarea className="input h-24" aria-label="Dataset row" placeholder="Time, V1 … V28, Amount (a trailing Class value is ignored)" value={pasted} onChange={e => paste(e.target.value)} />
         {pasteMsg && <p className={`text-xs ${pasteMsg.ok ? 'text-safe' : 'text-high'}`}>{pasteMsg.text}</p>}
+        <button className="btn" disabled={busy || checked || !pasteMsg?.ok}><ScanSearch size={18} />Detect pasted row</button>
       </div>}
     </div>
 
-    <section aria-labelledby="pca-title" className="space-y-3">
+    <label className="block text-sm font-medium">Or choose a row from a CSV file
+      <input className="input mt-1" type="file" accept=".csv" onChange={e => pickFile(e.target.files?.[0])} />
+    </label>
+    {csv.length > 0 && <select className="input" aria-label="CSV row" defaultValue="" onChange={e => paste(csv[Number(e.target.value)])}>
+      <option value="" disabled>Choose a row</option>
+      {csv.map((line, i) => <option key={i} value={i}>Row {i + 1}, amount {line.replace(/"/g, '').split(',')[29]}</option>)}
+    </select>}
+
+    <button type="button" className="text-sm font-medium text-brand hover:underline" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+      {advanced ? 'Hide' : 'Show'} advanced fields (V1–V28)
+    </button>
+
+    <section hidden={!advanced} aria-labelledby="pca-title" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="pca-title" className="text-base font-semibold">PCA features V1–V28
           <Tip text="Anonymised components produced by PCA from the original card data. They have no business meaning, so copy them exactly from your dataset." /></h3>

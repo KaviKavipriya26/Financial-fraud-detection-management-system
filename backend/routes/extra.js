@@ -135,7 +135,13 @@ router.post('/users/:id/password', admin, (req, res) => {
   log(req.user.email, `Reset password for ${u.email}`);
   res.json({});
 });
-router.get('/activity', admin, (req, res) => res.json(db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 200').all()));
+router.get('/activity', admin, (req, res) => {
+  const limit = 20;
+  const page = Math.max(parseInt(req.query.page) || 1, 1);
+  const { total } = db.prepare('SELECT COUNT(*) total FROM activity').get();
+  const rows = db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT ? OFFSET ?').all(limit, (page - 1) * limit);
+  res.json({ rows, page, pages: Math.max(Math.ceil(total / limit), 1), total });
+});
 router.get('/review-summary', (req, res) => res.json(db.prepare(`SELECT
   COALESCE(SUM(r.transaction_id IS NULL),0) pending, COALESCE(SUM(r.verdict='Confirmed fraud'),0) confirmed,
   COALESCE(SUM(r.verdict='False alarm'),0) falseAlarm
