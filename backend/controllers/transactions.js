@@ -3,6 +3,8 @@ const path = require('path');
 const { db, V } = require('../database/db');
 const predictWithModel = require('../services/predictor');
 
+const mailer = require('../services/mailer');
+
 const columns = ['transaction_time', 'amount', 'prediction', 'fraud_probability', ...V, 'checked_by'];
 const insert = db.prepare(`INSERT INTO transactions (${columns}) VALUES (${columns.map(() => '?')})`);
 const byId = db.prepare('SELECT * FROM transactions WHERE id = ?');
@@ -37,6 +39,7 @@ exports.predict = async (req, res, next) => {
     }
     const saved = insert.run(input.Time, input.Amount, r.prediction, r.probability,
       ...V.map(v => input[v.toUpperCase()]), req.user.email);
+    if (r.prediction === 'Fraudulent') mailer.alert({ id: saved.lastInsertRowid, amount: input.Amount, probability: r.probability });
     res.status(201).json(byId.get(saved.lastInsertRowid));
   } catch (e) { next(e); }
 };

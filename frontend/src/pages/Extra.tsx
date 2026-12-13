@@ -1,3 +1,5 @@
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { useEffect, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { api, errorText, useApi } from '../services/api';
@@ -52,13 +54,29 @@ export function Reports() {
       a.href = URL.createObjectURL(data); a.download = 'fraud-report.csv'; a.click();
     } catch (e) { setError(errorText(e)); }
   };
-  return <><PageHeader title="Reports" text="Download results as a CSV file. Dates are in UTC." />
+  const pdf = async () => {
+    setError('');
+    try {
+      const { data } = await api.get<Record<string, string | number | null>[]>('/report', { params: { from, to, type, format: 'json' } });
+      const doc = new jsPDF({ orientation: 'landscape' });
+      doc.text('FraudGuard report', 14, 15);
+      doc.setFontSize(10);
+      doc.text(`${data.length} transactions. From ${from || 'start'} to ${to || 'today'} (UTC). Created ${new Date().toLocaleString()}`, 14, 22);
+      autoTable(doc, {
+        startY: 27, styles: { fontSize: 8 },
+        head: [['ID', 'Checked (UTC)', 'Amount', 'Result', 'Fraud %', 'Checked by', 'Verdict', 'Note', 'Reviewed by']],
+        body: data.map(r => [r.id, r.created_at, r.amount, r.prediction, r.fraud_probability === null ? 'N/A' : (Number(r.fraud_probability) * 100).toFixed(1), r.checked_by, r.verdict, r.note, r.reviewed_by].map(v => String(v ?? ''))),
+      });
+      doc.save('fraud-report.pdf');
+    } catch (e) { setError(errorText(e)); }
+  };
+  return <><PageHeader title="Reports" text="Download results as a PDF or CSV file. Dates are in UTC." />
     <div className="card max-w-sm space-y-4">
       <label className="block text-sm">From<input className="input mt-1" type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label className="block text-sm">To<input className="input mt-1" type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
       <label className="block text-sm">Include<select className="input mt-1" value={type} onChange={e => setType(e.target.value)}><option value="flagged">Fraudulent only</option><option value="all">All transactions</option></select></label>
       {error && <Alert>{error}</Alert>}
-      <button className="btn" onClick={download}>Download CSV</button>
+      <div className="flex gap-2"><button className="btn" onClick={pdf}>Download PDF</button><button className="btn-ghost" onClick={download}>Download CSV</button></div>
     </div></>;
 }
 

@@ -109,6 +109,7 @@ router.get('/report', (req, res) => {
     .all(String(from || '0000-01-01'), String(to || '9999-12-31'));
   const cell = v => `"${String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
   const head = 'id,created_at,amount,prediction,fraud_probability,checked_by,verdict,note,reviewed_by';
+  if (req.query.format === 'json') return res.json(rows);
   res.type('text/csv').send([head, ...rows.map(r => Object.values(r).map(cell).join(','))].join('\n'));
 });
 const setPassword = (id, pw, keep = '') => {

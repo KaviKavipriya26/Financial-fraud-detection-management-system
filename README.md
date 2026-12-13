@@ -22,6 +22,12 @@ Needs Node.js 20 or 22 and Python 3.10+.
 - Logins last 8 hours. Also new: Alerts, case review and result explanation (open a transaction), CSV Reports.
 - The quick `curl` test below now needs a login token in an `Authorization: Bearer` header.
 
+## Email alerts
+1. Turn on 2-Step Verification in the sending Gmail account, then create an App Password.
+2. Copy `backend/.env.example` to `backend/.env` and fill in the three values.
+3. In `backend`, run `node test-email.js`, then restart the backend.
+Alerts are sent about 30 seconds after a saved fraud result. Needs Node 20.12+ or 22.
+
 ## Important checks
 - Install the same scikit-learn version as Colab (`import sklearn; sklearn.__version__`):
   `pip install scikit-learn==X.Y.Z`. Also install `xgboost`, `lightgbm` or `imbalanced-learn` if your model uses them.
