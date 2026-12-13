@@ -12,4 +12,5 @@ db.exec(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UN
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER, expires INTEGER);
 CREATE TABLE IF NOT EXISTS reviews (transaction_id INTEGER PRIMARY KEY, verdict TEXT, note TEXT, reviewed_by TEXT, reviewed_at TEXT)`);
 try { db.exec('ALTER TABLE transactions ADD COLUMN checked_by TEXT'); } catch {}
+db.exec(`CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, email TEXT, action TEXT, at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')))`);
 module.exports = { db, V };

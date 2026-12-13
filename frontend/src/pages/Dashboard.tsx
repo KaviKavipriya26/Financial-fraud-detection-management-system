@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ChevronRight, ScanSearch, ShieldCheck } from 'lucide-react';
+import { ReviewSummary } from './Extra';
 import { useApi } from '../services/api';
 import { Bars, EmptyState, Lines, money, PageHeader, RiskBar, Split, State, StatCards, Table, date } from '../components/ui';
 import type { Analytics, Page, Stats, Transaction } from '../types';
@@ -14,6 +15,7 @@ export default function Dashboard() {
       <Link className="btn" to="/detect"><ScanSearch size={18} />Check a transaction</Link>
     </PageHeader>
     <StatCards s={d.data} />
+    <ReviewSummary />
     {d.data.total === 0
       ? <EmptyState icon={ScanSearch} title="No transactions checked yet" text="Upload a CSV or enter one transaction. Charts and alerts appear after your first check."
           action={<Link className="btn" to="/detect">Start checking</Link>} />

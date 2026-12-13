@@ -5,7 +5,7 @@ import Detect from './pages/Detect';
 import History from './pages/History';
 import Analytics from './pages/Analytics';
 import Details from './pages/Details';
-import { Alerts, Login, logout, Reports, session, Users } from './pages/Extra';
+import { Account, Activity, Alerts, Login, logout, Reports, session, Users } from './pages/Extra';
 import { EmptyState } from './components/ui';
 import { useApi } from './services/api';
 
@@ -50,6 +50,8 @@ export default function App() {
           <NavLink to="/alerts" className="flex items-center gap-2 px-3 py-2.5 text-sm text-ink-300">Alerts<AlertCount key={pathname} /></NavLink>
           <NavLink to="/reports" className="px-3 py-2.5 text-sm text-ink-300">Reports</NavLink>
           {user.role === 'admin' && <NavLink to="/users" className="px-3 py-2.5 text-sm text-ink-300">Users</NavLink>}
+          {user.role === 'admin' && <NavLink to="/activity" className="px-3 py-2.5 text-sm text-ink-300">Activity</NavLink>}
+          <NavLink to="/account" className="whitespace-nowrap px-3 py-2.5 text-sm text-ink-300">Change password</NavLink>
           <button onClick={logout} className="whitespace-nowrap px-3 py-2.5 text-left text-sm text-ink-300">Log out</button>
         </nav>
         <Status />
@@ -65,6 +67,8 @@ export default function App() {
             <Route path="/alerts" element={<Alerts />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/users" element={<Users />} />
+            <Route path="/account" element={<Account />} />
+            <Route path="/activity" element={<Activity />} />
             <Route path="*" element={<EmptyState title="Page not found" text="Use the menu to go back to a page that exists." />} />
           </Routes>
         </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { api, errorText, useApi } from '../services/api';
 import { Alert, PageHeader, State, Table } from '../components/ui';
 import type { Transaction } from '../types';
@@ -14,16 +15,14 @@ const check = (email: string, pw: string) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
   : pw.length < 8 || !/[a-z]/i.test(pw) || !/\d/.test(pw) ? 'Password needs 8+ characters with a letter and a number' : '';
 
 export function Login() {
-  const { data, error: setupError } = useApi<{ needed: boolean }>('/auth/setup');
+  const { data } = useApi<{ needed: boolean }>('/auth/setup');
   const [email, setEmail] = useState(''), [password, setPw] = useState(''), [error, setError] = useState('');
-  const shownError = error || setupError;
   const go = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!data) return;
     const bad = check(email, password);
     if (bad) return setError(bad);
     try {
-      const r = await api.post(data.needed ? '/auth/setup' : '/auth/login', { email, password });
+      const r = await api.post(data?.needed ? '/auth/setup' : '/auth/login', { email, password });
       localStorage.setItem('session', JSON.stringify(r.data)); location.assign('/');
     } catch (err) { setError(errorText(err)); }
   };
@@ -32,8 +31,8 @@ export function Login() {
       <h1 className="text-2xl font-bold">{data?.needed ? 'Create admin account' : 'Log in to FraudGuard'}</h1>
       <label className="block text-sm">Email<input className="input mt-1" type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
       <label className="block text-sm">Password<input className="input mt-1" type="password" value={password} onChange={e => setPw(e.target.value)} /></label>
-      {shownError && <Alert>{shownError}</Alert>}
-      <button className="btn w-full justify-center" disabled={!data}>{!data && !setupError ? 'Loading…' : data?.needed ? 'Create account' : 'Log in'}</button>
+      {error && <Alert>{error}</Alert>}
+      <button className="btn w-full justify-center">{data?.needed ? 'Create account' : 'Log in'}</button>
     </form>
   </div>;
 }
@@ -79,8 +78,8 @@ export function Users() {
       <button className="btn justify-center" onClick={add}>Add user</button>
     </div>
     {error && <Alert>{error}</Alert>}
-    <ul className="card divide-y divide-line">{list.map(u => <li key={u.id} className="flex justify-between gap-3 py-2 text-sm">
-      <span>{u.email} ({u.role})</span>{u.email !== session()?.email && <button className="text-high" onClick={() => act(() => api.delete(`/users/${u.id}`))}>Remove</button>}</li>)}</ul></>;
+    <ul className="card divide-y divide-line">{list.map(u => <li key={u.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+      <span>{u.email} ({u.role})</span>{u.email !== session()?.email && <button className="text-high" onClick={() => act(() => api.delete(`/users/${u.id}`))}>Remove</button>}{u.email !== session()?.email && <Reset id={u.id} />}</li>)}</ul></>;
 }
 
 export function CaseReview({ id }: { id: number }) {
@@ -103,5 +102,60 @@ export function CaseReview({ id }: { id: number }) {
         <span className={f.impact > 0 ? 'text-high' : 'text-safe'}>{f.impact > 0 ? 'raises' : 'lowers'} risk by {(Math.abs(f.impact) * 100).toFixed(1)} points</span></p>)}
     </div>
     {error && <Alert>{error}</Alert>}
+  </div>;
+}
+
+function Reset({ id }: { id: number }) {
+  const [password, setPw] = useState(''), [msg, setMsg] = useState('');
+  const save = async () => {
+    try { await api.post(`/users/${id}/password`, { password }); setPw(''); setMsg('Password reset'); }
+    catch (e) { setMsg(errorText(e)); }
+  };
+  return <div className="flex w-full flex-wrap items-center gap-2">
+    <input className="input max-w-xs" type="password" autoComplete="new-password" aria-label="New password" placeholder="New password" value={password} onChange={e => setPw(e.target.value)} />
+    <button className="btn-ghost" onClick={save}>Reset password</button><span role="status">{msg}</span></div>;
+}
+
+function PasswordInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const [show, setShow] = useState(false);
+  return <label className="block text-sm">{label}<div className="relative mt-1">
+    <input className="input pr-10" type={show ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)} />
+    <button type="button" onClick={() => setShow(s => !s)} aria-label={`${show ? 'Hide' : 'Show'} ${label.toLowerCase()}`} aria-pressed={show}
+      className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600">
+      {show ? <EyeOff size={18} /> : <Eye size={18} />}
+    </button>
+  </div></label>;
+}
+
+export function Account() {
+  const [current, setCurrent] = useState(''), [password, setPw] = useState(''), [again, setAgain] = useState(''), [msg, setMsg] = useState('');
+  const save = async () => {
+    if (password !== again) return setMsg('The new passwords do not match');
+    try { await api.post('/auth/password', { current, password }); setCurrent(''); setPw(''); setAgain(''); setMsg('Password changed'); }
+    catch (e) { setMsg(errorText(e)); }
+  };
+  const fields: [string, string, (v: string) => void][] = [['Current password', current, setCurrent], ['New password', password, setPw], ['Type new password again', again, setAgain]];
+  return <><PageHeader title="Change password" text="Use 8 or more characters with a letter and a number." />
+    <div className="card max-w-sm space-y-4">
+      {fields.map(([label, value, set]) => <PasswordInput key={label} label={label} value={value} onChange={set} />)}
+      <p role="status" className="text-sm">{msg}</p>
+      <button className="btn" onClick={save}>Change password</button>
+    </div></>;
+}
+
+export function Activity() {
+  const { data, error } = useApi<{ id: number; email: string; action: string; at: string }[]>('/activity');
+  return <><PageHeader title="Activity log" text="The latest 200 actions." />
+    {data ? <ul className="card divide-y divide-line">{data.map(a => <li key={a.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+      <span>{a.email}: {a.action}</span><span className="text-slate-500">{new Date(a.at).toLocaleString()}</span></li>)}</ul> : <State error={error} />}</>;
+}
+
+export function ReviewSummary() {
+  const { data, error } = useApi<{ pending: number; confirmed: number; falseAlarm: number }>('/review-summary');
+  if (!data) return error ? <Alert>{error}</Alert> : null;
+  const done = data.confirmed + data.falseAlarm;
+  return <div className="card"><h2 className="mb-2 font-semibold">Case reviews</h2>
+    <p className="text-sm">Pending: {data.pending}. Confirmed fraud: {data.confirmed}. False alarm: {data.falseAlarm}.</p>
+    {done > 0 && <p className="mt-1 text-sm text-slate-500">{Math.round(data.confirmed / done * 100)}% of reviewed warnings were real fraud.</p>}
   </div>;
 }

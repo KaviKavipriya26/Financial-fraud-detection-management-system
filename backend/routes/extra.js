@@ -15,7 +15,9 @@ const create = (email, pw, role) => {
   const salt = crypto.randomBytes(16).toString('hex');
   db.prepare('INSERT INTO users (email,salt,hash,role) VALUES (?,?,?,?)').run(email.toLowerCase(), salt, hash(pw, salt), role);
 };
+const log = (email, action) => db.prepare('INSERT INTO activity (email,action) VALUES (?,?)').run(email, action);
 const session = u => {
+  log(u.email, 'Logged in');
   const token = crypto.randomBytes(32).toString('hex');
   db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(token, u.id, Date.now() + 8 * 3600e3);
   return { token, email: u.email, role: u.role };
@@ -50,6 +52,16 @@ router.use((req, res, next) => {
   const token = (req.headers.authorization || '').replace('Bearer ', '');
   req.user = db.prepare('SELECT u.id,u.email,u.role,s.token FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?').get(token, Date.now());
   req.user ? next() : res.status(401).json({ error: 'Please log in' });
+});
+router.use((req, res, next) => {
+  const path = req.path, save = req.query.save;
+  res.on('finish', () => {
+    if (req.method !== 'POST' || res.statusCode >= 300) return;
+    const review = path.match(/^\/transactions\/(\d+)\/review$/);
+    if (review) log(req.user.email, `Reviewed transaction #${review[1]}: ${req.body.verdict}`);
+    else if (path === '/transactions/predict' && save !== 'false') log(req.user.email, 'Checked a transaction');
+  });
+  next();
 });
 router.post('/auth/logout', (req, res) => { db.prepare('DELETE FROM sessions WHERE token=?').run(req.user.token); res.json({}); });
 
@@ -99,4 +111,32 @@ router.get('/report', (req, res) => {
   const head = 'id,created_at,amount,prediction,fraud_probability,checked_by,verdict,note,reviewed_by';
   res.type('text/csv').send([head, ...rows.map(r => Object.values(r).map(cell).join(','))].join('\n'));
 });
+const setPassword = (id, pw, keep = '') => {
+  const salt = crypto.randomBytes(16).toString('hex');
+  db.prepare('UPDATE users SET salt=?, hash=? WHERE id=?').run(salt, hash(pw, salt), id);
+  db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(id, keep);
+};
+const weak = password => invalid({ email: 'a@b.co', password });
+router.post('/auth/password', (req, res) => {
+  const { current, password } = req.body || {};
+  const u = find(req.user.email);
+  const error = typeof current !== 'string' || hash(current, u.salt) !== u.hash ? 'Current password is wrong' : weak(password);
+  if (error) return res.status(400).json({ error });
+  setPassword(u.id, password, req.user.token);
+  log(u.email, 'Changed password');
+  res.json({});
+});
+router.post('/users/:id/password', admin, (req, res) => {
+  const u = db.prepare('SELECT id,email FROM users WHERE id=?').get(req.params.id);
+  const error = !u ? 'User not found' : weak(req.body?.password);
+  if (error) return res.status(400).json({ error });
+  setPassword(u.id, req.body.password, req.user.token);
+  log(req.user.email, `Reset password for ${u.email}`);
+  res.json({});
+});
+router.get('/activity', admin, (req, res) => res.json(db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 200').all()));
+router.get('/review-summary', (req, res) => res.json(db.prepare(`SELECT
+  COALESCE(SUM(r.transaction_id IS NULL),0) pending, COALESCE(SUM(r.verdict='Confirmed fraud'),0) confirmed,
+  COALESCE(SUM(r.verdict='False alarm'),0) falseAlarm
+  FROM transactions t LEFT JOIN reviews r ON r.transaction_id=t.id WHERE t.prediction='Fraudulent'`).get()));
 module.exports = router;
